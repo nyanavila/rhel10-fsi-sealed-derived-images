@@ -8,8 +8,8 @@ WORKDIR /opt/app-root/src
 RUN echo 'package main; import ("fmt"; "net/http"); func main() { http.HandleFunc("/transact", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "Payment Processed: ISO20022 Verified\n") }); http.ListenAndServe(":8443", nil) }' > main.go
 RUN go build -o payment-gateway main.go
 
-# Stage 2: Final Bootable Operating System (Inherits from Sealed Base)
-FROM internal-registry.bank.local/fsi/sealed-rhel10-base:1.0
+# Stage 2: Final Bootable Operating System (Inherits from Sealed Base in Satellite)
+FROM satellite.bank.internal/fsi_bank-rhel10_bootc-sealed-rhel10-base:1.0
 
 # 1. Copy compiled application binary into production /usr/libexec
 COPY --from=builder /opt/app-root/src/payment-gateway /usr/libexec/payment-gateway
@@ -18,12 +18,7 @@ COPY --from=builder /opt/app-root/src/payment-gateway /usr/libexec/payment-gatew
 COPY tier2-derived-payment-app/quadlets/fsi-internal.network /usr/share/containers/systemd/fsi-internal.network
 COPY tier2-derived-payment-app/quadlets/fsi-payment-api.container /usr/share/containers/systemd/fsi-payment-api.container
 
-# 3. Logically bind the application image for early boot availability
-RUN mkdir -p /usr/lib/bootc/bound-images.d && \
-    ln -s /usr/share/containers/systemd/fsi-payment-api.container \
-          /usr/lib/bootc/bound-images.d/fsi-payment-api.container
-
-# 4. Open payment ingress port in firewall
+# 3. Open payment ingress port in firewall
 RUN firewall-offline-cmd --add-port=8443/tcp
 
 LABEL org.fsi.image.type="derived-payment-workload" \

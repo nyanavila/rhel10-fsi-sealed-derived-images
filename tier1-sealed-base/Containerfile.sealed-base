@@ -5,7 +5,7 @@
 FROM registry.redhat.io/rhel10/rhel-bootc:latest
 
 # 1. Enforce FIPS 140-3 bootloader configuration
-COPY kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
+COPY tier1-sealed-base/kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
 
 # 2. Install enterprise baseline packages and OpenSCAP scanner
 RUN dnf install -y \
