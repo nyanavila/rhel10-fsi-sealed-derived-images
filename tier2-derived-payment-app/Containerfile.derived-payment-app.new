@@ -1,0 +1,27 @@
+# ==============================================================================
+# TIER 2: DERIVED WORKLOAD IMAGE (Application Team Owned)
+# ==============================================================================
+ARG BASE_IMAGE=satellite.bank.internal/fsi_bank-rhel10_bootc-sealed-rhel10-base:1.0
+
+# Stage 1: Build Application Binary in unprivileged builder
+FROM registry.access.redhat.com/ubi10/go-toolset:latest AS builder
+WORKDIR /opt/app-root/src
+RUN echo 'package main; import ("fmt"; "net/http"); func main() { http.HandleFunc("/transact", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, "Payment Processed: ISO20022 Verified\n") }); http.ListenAndServe(":8443", nil) }' > main.go
+RUN go build -o payment-gateway main.go
+
+# Stage 2: Final Bootable Operating System (Inherits from Satellite Source of Truth)
+FROM ${BASE_IMAGE}
+
+# 1. Copy compiled application binary into production /usr/libexec
+COPY --from=builder /opt/app-root/src/payment-gateway /usr/libexec/payment-gateway
+
+# 2. Stage Quadlet orchestration definitions
+COPY tier2-derived-payment-app/quadlets/fsi-internal.network /usr/share/containers/systemd/fsi-internal.network
+COPY tier2-derived-payment-app/quadlets/fsi-payment-api.container /usr/share/containers/systemd/fsi-payment-api.container
+
+# 3. Open payment ingress port in firewall
+RUN firewall-offline-cmd --add-port=8443/tcp
+
+LABEL org.fsi.image.type="derived-payment-workload" \
+      org.fsi.app.version="2.4.0" \
+      org.fsi.team="retail-payments-dev@bank.internal"
