@@ -1,0 +1,84 @@
+name: "[Tier 1 - SecOps] Build, Scan & Push Sealed Base to Satellite"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'tier1-sealed-base/**'
+      - '.github/workflows/tier1-sealed-base.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'tier1-sealed-base/**'
+  workflow_dispatch:
+
+env:
+  REGISTRY: satellite.bank.internal
+  TIER1_IMAGE: satellite.bank.internal/fsi_bank-rhel10_bootc-sealed-rhel10-base
+  TIER1_VERSION: "1.0"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-scan-push-sealed-base:
+    name: Build, Scan & Publish Sealed Base OS
+    runs-on: [self-hosted, rhel9]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trust Red Hat Satellite CA Certificate (RHEL 9)
+        run: |
+          echo "${{ secrets.SATELLITE_CA_CERT }}" | sudo tee /etc/pki/ca-trust/source/anchors/katello-server-ca.crt > /dev/null
+          sudo update-ca-trust
+
+      - name: Authenticate to Red Hat & Satellite Registries
+        run: |
+          podman login registry.redhat.io -u "${{ secrets.REDHAT_REGISTRY_USER }}" -p "${{ secrets.REDHAT_REGISTRY_TOKEN }}"
+          podman login "${{ env.REGISTRY }}" -u "${{ secrets.SATELLITE_USER }}" -p "${{ secrets.SATELLITE_TOKEN }}"
+
+      - name: Ensure Trivy & Cosign are Installed
+        run: |
+          if ! command -v trivy &>/dev/null; then
+            curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          fi
+          if ! command -v cosign &>/dev/null; then
+            curl -sSL -o cosign https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
+            sudo install -m 0755 cosign /usr/local/bin/cosign
+            rm -f cosign
+          fi
+
+      - name: Build Tier 1 Sealed Base Image
+        run: |
+          podman build \
+            --no-cache \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
+            -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
+            -f tier1-sealed-base/Containerfile.sealed-base .
+
+      - name: Trivy CVE & Compliance Scan (Fail on HIGH/CRITICAL)
+        run: |
+          podman save --format oci-archive -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
+          trivy image \
+            --input /tmp/tier1-sealed-base.tar \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed
+          rm -f /tmp/tier1-sealed-base.tar
+
+      - name: Push & Sign Sealed Base in Satellite (Source of Truth)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SECOPS_COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.SECOPS_COSIGN_PASSWORD }}
+        run: |
+          podman push --digestfile /tmp/tier1.digest "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
+          podman push "${{ env.TIER1_IMAGE }}:${{ github.sha }}"
+          DIGEST=$(cat /tmp/tier1.digest)
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${{ env.TIER1_IMAGE }}@${DIGEST}"
+          echo "Published & signed source-of-truth base: ${{ env.TIER1_IMAGE }}@${DIGEST}"
