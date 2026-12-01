@@ -1,0 +1,90 @@
+name: "[Tier 2 - AppDev] Build, Scan & Push Derived Payment Node"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'tier2-derived-payment-app/**'
+      - '.github/workflows/tier2-derived-app.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'tier2-derived-payment-app/**'
+  workflow_dispatch:
+    inputs:
+      base_tag:
+        description: 'Satellite Sealed Base tag to consume (e.g., 1.0)'
+        required: true
+        default: '1.0'
+
+env:
+  REGISTRY: satellite.bank.internal
+  TIER1_IMAGE: satellite.bank.internal/fsi_bank-rhel10_bootc-sealed-rhel10-base
+  TIER2_IMAGE: satellite.bank.internal/fsi_bank-rhel10_bootc-payment-node
+  TIER2_VERSION: "v2.4.0"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-scan-push-derived-app:
+    name: Consume Satellite Base & Build Derived Workload
+    runs-on: [self-hosted, rhel9]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Trust Red Hat Satellite CA Certificate (RHEL 9)
+        run: |
+          echo "${{ secrets.SATELLITE_CA_CERT }}" | sudo tee /etc/pki/ca-trust/source/anchors/katello-server-ca.crt > /dev/null
+          sudo update-ca-trust
+
+      - name: Authenticate to Red Hat & Satellite Registries
+        run: |
+          podman login registry.access.redhat.com -u "${{ secrets.REDHAT_REGISTRY_USER }}" -p "${{ secrets.REDHAT_REGISTRY_TOKEN }}"
+          podman login "${{ env.REGISTRY }}" -u "${{ secrets.SATELLITE_USER }}" -p "${{ secrets.SATELLITE_TOKEN }}"
+
+      - name: Verify SecOps Signature on Satellite Sealed Base
+        env:
+          COSIGN_PUBLIC_KEY: ${{ secrets.SECOPS_COSIGN_PUBLIC_KEY }}
+          BASE_TAG: ${{ github.event.inputs.base_tag || '1.0' }}
+        run: |
+          echo "Verifying source-of-truth base image in Satellite: ${TIER1_IMAGE}:${BASE_TAG}"
+          cosign verify --key env://COSIGN_PUBLIC_KEY "${TIER1_IMAGE}:${BASE_TAG}"
+
+      - name: Build Tier 2 Derived Image from Satellite Base
+        env:
+          BASE_TAG: ${{ github.event.inputs.base_tag || '1.0' }}
+        run: |
+          podman build \
+            --pull=always \
+            --build-arg BASE_IMAGE="${TIER1_IMAGE}:${BASE_TAG}" \
+            --label "org.opencontainers.image.revision=${{ github.sha }}" \
+            -t "${{ env.TIER2_IMAGE }}:${{ env.TIER2_VERSION }}" \
+            -t "${{ env.TIER2_IMAGE }}:${{ github.sha }}" \
+            -f tier2-derived-payment-app/Containerfile.derived-payment-app .
+
+      - name: Trivy CVE & Application Binary Scan (Fail on HIGH/CRITICAL)
+        run: |
+          podman save --format oci-archive -o /tmp/tier2-derived-app.tar "${{ env.TIER2_IMAGE }}:${{ env.TIER2_VERSION }}"
+          trivy image \
+            --input /tmp/tier2-derived-app.tar \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed
+          rm -f /tmp/tier2-derived-app.tar
+
+      - name: Push & Sign Derived Payment Image to Satellite
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.APPDEV_COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.APPDEV_COSIGN_PASSWORD }}
+        run: |
+          podman push --digestfile /tmp/tier2.digest "${{ env.TIER2_IMAGE }}:${{ env.TIER2_VERSION }}"
+          podman push "${{ env.TIER2_IMAGE }}:${{ github.sha }}"
+          DIGEST=$(cat /tmp/tier2.digest)
+          cosign sign --yes --key env://COSIGN_PRIVATE_KEY "${{ env.TIER2_IMAGE }}@${DIGEST}"
+          echo "Published & signed derived workload: ${{ env.TIER2_IMAGE }}@${DIGEST}"
