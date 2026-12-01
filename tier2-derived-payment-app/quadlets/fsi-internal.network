@@ -1,0 +1,7 @@
+[Unit]
+Description=FSI Private Payment Processing Segment
+
+[Network]
+Subnet=10.89.150.0/24
+Internal=true
+Options=isolate=true

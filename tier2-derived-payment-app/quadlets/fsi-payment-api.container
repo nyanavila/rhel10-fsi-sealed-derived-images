@@ -1,0 +1,20 @@
+[Unit]
+Description=FSI Core Payment Processing Service
+After=network-online.target
+
+[Container]
+Image=registry.access.redhat.com/ubi10/ubi:latest
+ContainerName=fsi-payment-gateway
+Network=fsi-internal.network
+PublishPort=8443:8443
+Exec=/usr/libexec/payment-gateway
+
+# Resource Governance (Cgroups v2)
+Memory=2G
+CPUQuota=150%
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

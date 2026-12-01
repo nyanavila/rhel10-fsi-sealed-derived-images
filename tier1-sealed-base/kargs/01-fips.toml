@@ -1,0 +1,3 @@
+# Enforce FIPS mode kernel arguments in RHEL 10 Image Mode
+kargs = ["fips=1"]
+match-architectures = ["x86_64", "aarch64"]

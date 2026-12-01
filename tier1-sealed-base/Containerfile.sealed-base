@@ -1,0 +1,36 @@
+# ==============================================================================
+# TIER 1: SEALED BASE OPERATING SYSTEM (SecOps Owned)
+# Base: Official RHEL 10 Bootable Container
+# ==============================================================================
+FROM registry.redhat.io/rhel10/rhel-bootc:latest
+
+# 1. Enforce FIPS 140-3 bootloader configuration
+COPY kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
+
+# 2. Install enterprise baseline packages and OpenSCAP scanner
+RUN dnf install -y \
+    crypto-policies-scripts \
+    openscap-utils \
+    scap-security-guide \
+    firewalld \
+    rsyslog \
+    audit && \
+    dnf clean all
+
+# 3. Apply System-Wide FIPS Cryptographic Policy
+RUN update-crypto-policies --no-reload --set FIPS
+
+# 4. Execute Build-Time OpenSCAP Remediation for PCI-DSS Compliance
+RUN oscap-im --profile xccdf_org.ssgproject.content_profile_pci-dss \
+    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
+
+# 5. Lock root password account & restrict direct console logins
+RUN passwd -l root
+
+# 6. Enable standard security and logging services
+RUN systemctl enable firewalld auditd rsyslog sshd
+
+# Metadata labeling for supply-chain provenance
+LABEL org.fsi.image.type="sealed-base" \
+      org.fsi.compliance="PCI-DSS-4.0-FIPS" \
+      org.fsi.maintainer="secops-platform@bank.internal"
