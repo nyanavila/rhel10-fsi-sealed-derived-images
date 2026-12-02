@@ -52,81 +52,69 @@ jobs:
 
       - name: Authenticate to Red Hat & Satellite Registries
         env:
-          # Widened fallbacks so whatever name the secret is stored under is picked up.
+          # Pull credential for the base image. Widened so whatever name the secret
+          # is stored under is picked up.
           RH_USER:  ${{ secrets.REDHAT_REGISTRY_USER || secrets.RH_REGISTRY_USER || secrets.RH_USER }}
           RH_TOKEN: ${{ secrets.REDHAT_REGISTRY_TOKEN || secrets.REDHAT_REGISTRY_PASSWORD || secrets.RH_REGISTRY_PASSWORD || secrets.RH_TOKEN }}
           SAT_USER: ${{ secrets.SATELLITE_USER || 'admin' }}
           SAT_PASS: ${{ secrets.SATELLITE_PASSWORD || secrets.SATELLITE_TOKEN }}
         run: |
           set -euo pipefail
-          echo "=========================================================="
-          echo "  Authenticating to Container Registries"
-          echo "=========================================================="
-
           if [ -z "$RH_USER" ]; then
-            echo "::error::Red Hat Registry username is EMPTY. Set secret REDHAT_REGISTRY_USER (or RH_REGISTRY_USER / RH_USER)."
-            exit 1
+            echo "::error::Red Hat Registry username is EMPTY. Set REDHAT_REGISTRY_USER (or RH_REGISTRY_USER / RH_USER)."; exit 1
           fi
           if [ -z "$RH_TOKEN" ]; then
-            echo "::error::Red Hat Registry token is EMPTY. Set secret REDHAT_REGISTRY_TOKEN (or REDHAT_REGISTRY_PASSWORD / RH_REGISTRY_PASSWORD / RH_TOKEN)."
-            exit 1
+            echo "::error::Red Hat Registry token is EMPTY. Set REDHAT_REGISTRY_TOKEN (or REDHAT_REGISTRY_PASSWORD / RH_REGISTRY_PASSWORD / RH_TOKEN)."; exit 1
           fi
           if [ -z "$SAT_PASS" ]; then
-            echo "::error::Satellite password is EMPTY. Set secret SATELLITE_PASSWORD (or SATELLITE_TOKEN)."
-            exit 1
+            echo "::error::Satellite password is EMPTY. Set SATELLITE_PASSWORD (or SATELLITE_TOKEN)."; exit 1
           fi
-
-          echo "Logging into registry.redhat.io as user: ${RH_USER:0:3}***"
+          echo "Logging into registry.redhat.io as ${RH_USER:0:3}***"
           echo "$RH_TOKEN" | podman login registry.redhat.io -u "$RH_USER" --password-stdin
-
-          echo "Logging into Satellite Registry (${{ env.REGISTRY }}) as user: ${SAT_USER}"
+          echo "Logging into Satellite registry ${{ env.REGISTRY }} as ${SAT_USER}"
           echo "$SAT_PASS" | podman login "${{ env.REGISTRY }}" -u "$SAT_USER" --password-stdin --tls-verify=false
 
-      - name: Verify Security & Scanning Tools (Trivy & Cosign)
+      - name: Verify Security Tooling (Trivy & Cosign)
         run: |
           if ! command -v trivy &>/dev/null; then
-            echo "--> Trivy not detected; installing to /usr/local/bin..."
             curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
           fi
           if ! command -v cosign &>/dev/null; then
-            echo "--> Cosign not detected; installing to /usr/local/bin..."
             curl -sSL -o cosign https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64
-            sudo install -m 0755 cosign /usr/local/bin/cosign
-            rm -f cosign
+            sudo install -m 0755 cosign /usr/local/bin/cosign && rm -f cosign
           fi
-          echo "Trivy version:  $(trivy --version | head -n1)"
-          echo "Cosign version: $(cosign version 2>&1 | head -n1)"
+          echo "Trivy:  $(trivy --version | head -n1)"
+          echo "Cosign: $(cosign version 2>&1 | head -n1)"
 
       - name: Stage Entitlement Certificates & Build Sealed Base
         run: |
           set -euo pipefail
           echo "=========================================================="
-          echo "  Staging Satellite Entitlements for the build"
+          echo "  Staging Satellite entitlement for the build"
           echo "=========================================================="
           mkdir -p tier1-sealed-base/certs
 
-          # Find the current entitlement cert/key on the runner host (serial changes
-          # on every re-registration, so we discover it rather than hardcode it).
+          # Discover the current entitlement cert/key on the runner (serial changes on
+          # every re-registration, so we find it rather than hardcode it).
           CERT=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*.pem" ! -name "*-key.pem" | head -n1)
           KEY=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*-key.pem" | head -n1)
-
           if [ -z "$CERT" ] || [ -z "$KEY" ]; then
-            echo "::error::No entitlement certificates in /etc/pki/entitlement/ on the runner."
-            echo "Register the runner to Satellite:  sudo subscription-manager register --org \"Default_Organization\" --activationkey \"<AK>\" --force"
+            echo "::error::No entitlement certs in /etc/pki/entitlement/ on the runner."
+            echo "Register it:  sudo subscription-manager register --org \"Default_Organization\" --activationkey \"<AK>\" --force"
             exit 1
           fi
           echo "Found entitlement certificate: $CERT"
 
-          # Copy to STABLE names (what satellite.repo + the Containerfile secret mounts expect)
+          # Copy to STABLE names (what satellite.repo + the Containerfile secret mounts expect),
+          # and hand ownership to the runner user so rootless podman can read them for --secret.
           sudo cp "$CERT" tier1-sealed-base/certs/entitlement.pem
           sudo cp "$KEY"  tier1-sealed-base/certs/entitlement-key.pem
+          sudo chown "$(id -u):$(id -g)" tier1-sealed-base/certs/entitlement.pem tier1-sealed-base/certs/entitlement-key.pem
           sudo chmod 600 tier1-sealed-base/certs/entitlement*.pem
 
           echo "=========================================================="
           echo "  Building Sealed Base Container Image"
           echo "=========================================================="
-          # Entitlement cert/key are passed as BUILD SECRETS: available to dnf during
-          # the build, never persisted in any image layer.
           podman build \
             --network=host \
             --no-cache \
@@ -136,7 +124,7 @@ jobs:
             -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
             -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
             -t "${{ env.TIER1_IMAGE }}:latest" \
-            -f tier1-sealed-base/Containerfile.sealed-base .
+            -f tier1-sealed-base/Containerfile.sealed-base-new .
 
           # Remove staged certs from the workspace immediately after the build
           rm -rf tier1-sealed-base/certs
@@ -145,10 +133,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "=========================================================="
-          echo "  Executing Vulnerability Scan on Sealed Base..."
+          echo "  Scanning Sealed Base..."
           echo "=========================================================="
-          # docker-archive (podman's default) produces the manifest.json Trivy reads.
-          # (--format oci-archive produced a tar Trivy could not parse.)
+          # docker-archive (podman default) -> has manifest.json Trivy can read.
           podman save -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
           trivy image \
             --input /tmp/tier1-sealed-base.tar \
@@ -162,7 +149,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "=========================================================="
-          echo "  Pushing Sealed Base Image to Satellite Registry..."
+          echo "  Pushing Sealed Base to Satellite registry..."
           echo "=========================================================="
           podman push --tls-verify=false --digestfile /tmp/tier1.digest "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
           podman push --tls-verify=false "${{ env.TIER1_IMAGE }}:latest"
