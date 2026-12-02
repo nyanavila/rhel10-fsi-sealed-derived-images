@@ -169,12 +169,4 @@ jobs:
           echo "DIGEST=${DIGEST}" >> $GITHUB_ENV
           echo "Successfully pushed: ${{ env.TIER1_IMAGE }}@${DIGEST}"
 
-      - name: Sign Image Digest with Cosign (Optional / Conditional)
-        if: (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && secrets.SECOPS_COSIGN_PRIVATE_KEY != ''
-        env:
-          COSIGN_PRIVATE_KEY: ${{ secrets.SECOPS_COSIGN_PRIVATE_KEY }}
-          COSIGN_PASSWORD: ${{ secrets.SECOPS_COSIGN_PASSWORD }}
-        run: |
-          echo "Signing ${{ env.TIER1_IMAGE }}@${{ env.DIGEST }}..."
-          cosign sign --yes --allow-insecure-registry --key env://COSIGN_PRIVATE_KEY "${{ env.TIER1_IMAGE }}@${{ env.DIGEST }}"
-          echo "--> [SUCCESS] Image signed cryptographically."
+  
