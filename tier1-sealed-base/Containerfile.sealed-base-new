@@ -1,37 +1,31 @@
 FROM registry.redhat.io/rhel10/rhel-bootc:latest
+# Production: pin to a digest for reproducible builds:
+#   FROM registry.redhat.io/rhel10/rhel-bootc@sha256:<digest>
 
-# 1. Satellite repo config (points dnf at the Satellite's synced RHEL 10 pulp path).
-#    Required because this is a cross-version build: a RHEL 9 runner cannot use
-#    automatic subscription injection to supply RHEL 10 content.
-COPY tier1-sealed-base/satellite.repo /etc/yum.repos.d/satellite.repo
-
-# 2. FIPS 140-3 bootloader configuration
+# FIPS 140-3 bootloader configuration
 COPY tier1-sealed-base/kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
 
-# 3. Install hardening packages from the Satellite RHEL 10 repos.
-#    The entitlement cert/key are mounted ONLY for this RUN (type=secret): available
-#    to dnf for the protected pulp repos, never persisted in any image layer. The repo
-#    file is removed in the same layer so the sealed image ships no Satellite config.
-RUN --mount=type=secret,id=entitlement-cert,target=/etc/pki/entitlement/entitlement.pem \
-    --mount=type=secret,id=entitlement-key,target=/etc/pki/entitlement/entitlement-key.pem \
-    dnf install -y \
+# Install hardening packages.
+# podman auto-injects the runner's entitlement + redhat.repo into the build, and the
+# runner is now entitled to RHEL 10 content, so dnf uses the standard RHEL 10 BaseOS +
+# AppStream repos directly. No custom satellite.repo, no --secret, no staged certs.
+RUN dnf -y install \
       crypto-policies-scripts \
       openscap-utils \
       scap-security-guide \
       firewalld \
       rsyslog \
       audit && \
-    dnf clean all && \
-    rm -f /etc/yum.repos.d/satellite.repo
+    dnf clean all
 
-# 4. System-wide FIPS cryptographic policy
+# System-wide FIPS cryptographic policy
 RUN update-crypto-policies --no-reload --set FIPS
 
-# 5. Build-time OpenSCAP hardening (report only; non-fatal)
+# Build-time OpenSCAP hardening (report only; non-fatal)
 RUN oscap-im --profile xccdf_org.ssgproject.content_profile_pci-dss \
       /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
 
-# 6. Lock root, enable services
+# Lock root, enable services
 RUN passwd -l root
 RUN systemctl enable firewalld auditd rsyslog sshd
 
