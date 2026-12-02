@@ -2,6 +2,11 @@
 # TIER 2: DERIVED WORKLOAD IMAGE (Application Team Owned)
 # ==============================================================================
 
+# Global ARG: must be declared BEFORE the first FROM so it is usable in the
+# stage-2 FROM line. The pipeline overrides it with --build-arg BASE_IMAGE=...;
+# the default points at the real Satellite sealed base for bare local builds.
+ARG BASE_IMAGE=ip-10-0-1-135.us-east-2.compute.internal/default_organization/fsi-sealed-derived-image/sealed_rhel10_base:1.0
+
 # Stage 1: Build Application Binary in unprivileged builder
 FROM registry.access.redhat.com/ubi10/go-toolset:latest AS builder
 WORKDIR /opt/app-root/src
@@ -9,9 +14,7 @@ RUN echo 'package main; import ("fmt"; "net/http"); func main() { http.HandleFun
 RUN go build -o payment-gateway main.go
 
 # Stage 2: Final Bootable Operating System (Inherits from Sealed Base in Satellite)
-# BASE_IMAGE is supplied by the pipeline (--build-arg BASE_IMAGE=<Tier1 image>:<tag>).
-# The default points at the real Satellite sealed base so a bare `podman build` also works.
-ARG BASE_IMAGE=ip-10-0-1-135.us-east-2.compute.internal/default_organization/fsi-sealed-derived-image/sealed_rhel10_base:1.0
+# Uses the global BASE_IMAGE ARG declared above.
 FROM ${BASE_IMAGE}
 
 # 1. Copy compiled application binary into production /usr/libexec
