@@ -136,7 +136,7 @@ jobs:
             -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
             -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
             -t "${{ env.TIER1_IMAGE }}:latest" \
-            -f tier1-sealed-base/Containerfile.sealed-base-new .
+            -f tier1-sealed-base/Containerfile.sealed-base .
 
           # Remove staged certs from the workspace immediately after the build
           rm -rf tier1-sealed-base/certs
