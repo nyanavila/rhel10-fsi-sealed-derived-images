@@ -138,7 +138,7 @@ jobs:
             -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
             -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
             -t "${{ env.TIER1_IMAGE }}:latest" \
-            -f tier1-sealed-base/Containerfile.sealed-base .
+            -f tier1-sealed-base/Containerfile.sealed-base-new .
 
           # Clean up certificates from runner workspace immediately after build
           rm -rf tier1-sealed-base/certs
