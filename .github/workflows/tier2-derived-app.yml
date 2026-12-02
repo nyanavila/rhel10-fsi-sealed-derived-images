@@ -1,4 +1,4 @@
-name: "[Tier 2 - AppDev] Build, Scan & Push Derived Payment Node"
+name: "[Tier 2 - AppDev] New-1 Build, Scan & Push Derived Payment Node"
 
 on:
   push:
