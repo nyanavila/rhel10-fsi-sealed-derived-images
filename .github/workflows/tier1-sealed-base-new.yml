@@ -52,41 +52,47 @@ jobs:
             echo "--> SATELLITE_CA_CERT secret omitted; proceeding with test flags."
           fi
       
-      - name: Authenticate to Red Hat & Satellite Registries 
-        env: # Pull any of the common naming conventions 
-          RH_USER: ${{ secrets.REDHAT_REGISTRY_USER || secrets.RH_REGISTRY\_USER }} 
-          RH_TOKEN: ${{ secrets.REDHAT_REGISTRY_TOKEN || secrets.REDHAT_REGISTRY_PASSWORD || secrets.RH_REGISTRY_PASSWORD }} 
-          SAT_USER: ${{ secrets.SATELLITE_USER || 'admin' }} 
-          SAT_PASS: ${{ secrets.SATELLITE_PASSWORD || secrets.SATELLITE_TOKEN }} 
-          run: | 
-            echo "==========================================================" 
-            echo " Authenticating to Container Registries" 
-            echo "==========================================================" 
-            # 1. Validate Red Hat Registry Credentials 
-            if [ -z "$RH_USER" ]; then 
-              echo "::error::Red Hat Registry username is EMPTY. Please check your GitHub repository secrets." 
-              echo "Expected secret name: REDHAT_REGISTRY_USER or RH_REGISTRY_USER" 
-              exit 1 
-            fi 
-            if [ -z "$RH_TOKEN" ]; then 
-              echo "::error::Red Hat Registry token/password is EMPTY. Please check your GitHub repository secrets." 
-              echo "Expected secret name: REDHAT_REGISTRY_TOKEN or RH_REGISTRY_PASSWORD" 
-              exit 1 
-            fi 
-            echo "Logging into registry.redhat.io as user: ${RH_USER:0:3}***" 
-            echo "$RH_TOKEN" | podman login registry.redhat.io \ 
-              -u "$RH_USER" \ 
-              --password-stdin 
-        ## 2. Validate Satellite Registry Credentials 
-            if [ -z "$SAT_PASS" ]; then 
-              echo "::error::Satellite password is EMPTY. Expected secret: SATELLITE_PASSWORD" 
-              exit 1 
-            fi 
-            echo "Logging into Satellite Registry (${{ env.REGISTRY }}) as user: ${SAT_USER}" 
-            echo "$SAT_PASS" | podman login "${{ env.REGISTRY }}" \ 
-              -u "$SAT_USER" \ 
-              --password-stdin \ 
-              --tls-verify=false
+      - name: Authenticate to Red Hat & Satellite Registries
+        env:
+          # Pull any of the common naming conventions
+          RH_USER: ${{ secrets.REDHAT_REGISTRY_USER || secrets.RH_REGISTRY_USER }}
+          RH_TOKEN: ${{ secrets.REDHAT_REGISTRY_TOKEN || secrets.REDHAT_REGISTRY_PASSWORD || secrets.RH_REGISTRY_PASSWORD }}
+          SAT_USER: ${{ secrets.SATELLITE_USER || 'admin' }}
+          SAT_PASS: ${{ secrets.SATELLITE_PASSWORD || secrets.SATELLITE_TOKEN }}
+        run: |
+          echo "=========================================================="
+          echo "  Authenticating to Container Registries"
+          echo "=========================================================="
+
+          # 1. Validate Red Hat Registry Credentials
+          if [ -z "$RH_USER" ]; then
+            echo "::error::Red Hat Registry username is EMPTY. Please check your GitHub repository secrets."
+            echo "Expected secret name: REDHAT_REGISTRY_USER or RH_REGISTRY_USER"
+            exit 1
+          fi
+
+          if [ -z "$RH_TOKEN" ]; then
+            echo "::error::Red Hat Registry token/password is EMPTY. Please check your GitHub repository secrets."
+            echo "Expected secret name: REDHAT_REGISTRY_TOKEN or RH_REGISTRY_PASSWORD"
+            exit 1
+          fi
+
+          echo "Logging into registry.redhat.io as user: ${RH_USER:0:3}***"
+          echo "$RH_TOKEN" | podman login registry.redhat.io \
+            -u "$RH_USER" \
+            --password-stdin
+
+          # 2. Validate Satellite Registry Credentials
+          if [ -z "$SAT_PASS" ]; then
+            echo "::error::Satellite password is EMPTY. Expected secret: SATELLITE_PASSWORD"
+            exit 1
+          fi
+
+          echo "Logging into Satellite Registry (${{ env.REGISTRY }}) as user: ${SAT_USER}"
+          echo "$SAT_PASS" | podman login "${{ env.REGISTRY }}" \
+            -u "$SAT_USER" \
+            --password-stdin \
+            --tls-verify=false
       
       - name: Verify Security & Scanning Tools (Trivy & Cosign)
         run: |
