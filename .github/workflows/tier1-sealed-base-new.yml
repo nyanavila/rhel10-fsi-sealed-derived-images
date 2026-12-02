@@ -129,14 +129,15 @@ jobs:
           echo "=========================================================="
           echo "  Executing Vulnerability Scan on Sealed Base..."
           echo "=========================================================="
-          podman save --format oci-archive -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
+          # podman save --format oci-archive -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
           # Scan archive; ignores unfixed CVEs to prevent false blocking during initial testing
           trivy image \
-            --input /tmp/tier1-sealed-base.tar \
+           # --input /tmp/tier1-sealed-base.tar \
             --severity HIGH,CRITICAL \
             --exit-code 0 \
-            --ignore-unfixed
-          rm -f /tmp/tier1-sealed-base.tar
+            --ignore-unfixed \
+            "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
+          #rm -f /tmp/tier1-sealed-base.tar
 
       - name: Push Sealed Base to Red Hat Satellite
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
