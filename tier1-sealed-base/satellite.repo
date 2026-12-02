@@ -1,17 +1,18 @@
-[rhel-10-appstream-satellite] 
-name=Red Hat Enterprise Linux 10 AppStream (Satellite) 
-baseurl=https://ip-10-0-1-135.us-east-2.compute.internal/pulp/content/Default_Organization/Library/content/dist/rhel10/10/x86_64/appstream/os/ 
-enabled=1 
-gpgcheck=0 
-sslverify=0
-sslclientcert=/etc/pki/entitlement/2405261025522474849.pem 
-sslclientkey=/etc/pki/entitlement/2405261025522474849-key.pem
 
-[rhel-10-baseos-satellite] 
-name=Red Hat Enterprise Linux 10 BaseOS (Satellite) 
-baseurl=ttps://ip-10-0-1-135.us-east-2.compute.internal/pulp/content/Default_Organization/Library/content/dist/rhel10/10/x86_64/baseos/os/ 
-enabled=1 
-gpgcheck=0 
+[rhel-10-baseos-satellite]
+name=Red Hat Enterprise Linux 10 BaseOS (Satellite)
+baseurl=https://ip-10-0-1-135.us-east-2.compute.internal/pulp/content/Default_Organization/Library/content/dist/rhel10/10/x86_64/baseos/os/
+enabled=1
+gpgcheck=0
 sslverify=0
-sslclientcert=/etc/pki/entitlement/2405261025522474849.pem 
-sslclientkey=/etc/pki/entitlement/2405261025522474849-key.pem
+sslclientcert=/etc/pki/entitlement/entitlement.pem
+sslclientkey=/etc/pki/entitlement/entitlement-key.pem
+
+[rhel-10-appstream-satellite]
+name=Red Hat Enterprise Linux 10 AppStream (Satellite)
+baseurl=https://ip-10-0-1-135.us-east-2.compute.internal/pulp/content/Default_Organization/Library/content/dist/rhel10/10/x86_64/appstream/os/
+enabled=1
+gpgcheck=0
+sslverify=0
+sslclientcert=/etc/pki/entitlement/entitlement.pem
+sslclientkey=/etc/pki/entitlement/entitlement-key.pem
