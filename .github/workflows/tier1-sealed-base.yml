@@ -1,4 +1,4 @@
-name: "[Tier 1 - SecOps] New-1 Build, Scan & Push Sealed Base to Satellite"
+name: "[Tier 1 - SecOps] New-2 Build, Scan & Push Sealed Base to Satellite"
 
 on:
   push:
@@ -111,8 +111,12 @@ jobs:
           echo "=========================================================="
           echo "  Scanning Sealed Base..."
           echo "=========================================================="
-          # docker-archive (podman default) -> has manifest.json Trivy can read.
-          podman save -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
+          # Self-hosted /tmp persists between runs; docker-archive save cannot overwrite
+          # an existing archive, so remove any leftover tar FIRST.
+          rm -f /tmp/tier1-sealed-base.tar
+          # Force docker-archive (has manifest.json Trivy reads). NOT oci-archive,
+          # which Trivy's --input cannot parse (manifest.json not found / index.json errors).
+          podman save --format docker-archive -o /tmp/tier1-sealed-base.tar "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
           trivy image \
             --input /tmp/tier1-sealed-base.tar \
             --severity HIGH,CRITICAL \
