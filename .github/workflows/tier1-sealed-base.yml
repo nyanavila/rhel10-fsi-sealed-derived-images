@@ -1,4 +1,4 @@
-name: "[Tier 1 - SecOps] Build, Scan & Push Sealed Base to Satellite"
+name: "[Tier 1 - SecOps] New Build, Scan & Push Sealed Base to Satellite"
 
 on:
   push:
