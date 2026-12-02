@@ -26,7 +26,7 @@ permissions:
 jobs:
   build-scan-push-sealed-base:
     name: Build, Scan & Publish Sealed Base OS
-    runs-on: [self-hosted, rhel9]
+    runs-on: [self-hosted]
     steps:
       - name: Checkout repository code
         uses: actions/checkout@v4
