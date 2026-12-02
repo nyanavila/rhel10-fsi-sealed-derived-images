@@ -34,7 +34,7 @@ jobs:
   # ============================================================================
   changes:
     name: Detect Modified Image Tiers
-    runs-on: [self-hosted, rhel9]
+    runs-on: [self-hosted]
     outputs:
       tier1: ${{ steps.filter.outputs.tier1 }}
       tier2: ${{ steps.filter.outputs.tier2 }}
