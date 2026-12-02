@@ -1,38 +1,33 @@
-- name: Stage Entitlement Certificates & Build Sealed Base
-     run: |
-       echo "=========================================================="
-       echo "  Staging Satellite Entitlements into Build Context"
-       echo "=========================================================="
-       mkdir -p tier1-sealed-base/certs
+FROM registry.redhat.io/rhel10/rhel-bootc:latest
 
-       # Find the numeric certificate and key on the runner host
-       CERT=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*.pem" ! -name "*-key.pem" | head -n1)
-       KEY=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*-key.pem" | head -n1)
+# 1. Copy Satellite repo definition and FIPS bootloader config
+COPY tier1-sealed-base/satellite.repo /etc/yum.repos.d/satellite.repo
+COPY tier1-sealed-base/kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
 
-       if [ -z "$CERT" ] || [ -z "$KEY" ]; then
-         echo "::error::Could not find entitlement certificates in /etc/pki/entitlement/ on runner!"
-         exit 1
-       fi
+# 2. Copy entitlement certificates into place for DNF
+COPY tier1-sealed-base/certs/entitlement.pem /etc/pki/entitlement/entitlement.pem
+COPY tier1-sealed-base/certs/entitlement-key.pem /etc/pki/entitlement/entitlement-key.pem
 
-       echo "Found Certificate: $CERT"
-       echo "Found Private Key: $KEY"
+# 3. Install packages and remove the repo + certs in the same layer
+RUN dnf install -y \
+    crypto-policies-scripts \
+    openscap-utils \
+    scap-security-guide \
+    firewalld \
+    rsyslog \
+    audit && \
+    dnf clean all && \
+    rm -f /etc/yum.repos.d/satellite.repo && \
+    rm -rf /etc/pki/entitlement/*
 
-       # Copy and set readable permissions for the build context
-       sudo cp "$CERT" tier1-sealed-base/certs/entitlement.pem
-       sudo cp "$KEY" tier1-sealed-base/certs/entitlement-key.pem
-       sudo chmod 644 tier1-sealed-base/certs/entitlement*.pem
+# 4. Enforce FIPS crypto policy & OpenSCAP
+RUN update-crypto-policies --no-reload --set FIPS
+RUN oscap-im --profile xccdf_org.ssgproject.content_profile_pci-dss \
+    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
 
-       echo "=========================================================="
-       echo "  Building Sealed Base Container Image"
-       echo "=========================================================="
-       podman build \
-         --network=host \
-         --no-cache \
-         --label "org.opencontainers.image.revision=${{ github.sha }}" \
-         -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
-         -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
-         -t "${{ env.TIER1_IMAGE }}:latest" \
-         -f tier1-sealed-base/Containerfile.sealed-base .
+# 5. Lock root password and enable services
+RUN passwd -l root
+RUN systemctl enable firewalld auditd rsyslog sshd
 
-       # Clean up certificates from runner workspace immediately after build
-       rm -rf tier1-sealed-base/certs
+LABEL org.fsi.image.type="sealed-base" \
+      org.fsi.compliance="PCI-DSS-4.0-FIPS"
