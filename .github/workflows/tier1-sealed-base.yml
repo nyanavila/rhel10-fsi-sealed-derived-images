@@ -1,4 +1,4 @@
-name: "[Tier 1 - SecOps] New Build, Scan & Push Sealed Base to Satellite"
+name: "[Tier 1 - SecOps] New-1 Build, Scan & Push Sealed Base to Satellite"
 
 on:
   push:
@@ -86,48 +86,24 @@ jobs:
           echo "Trivy:  $(trivy --version | head -n1)"
           echo "Cosign: $(cosign version 2>&1 | head -n1)"
 
-      - name: Stage Entitlement Certificates & Build Sealed Base
+      - name: Build Sealed Base Image
         run: |
           set -euo pipefail
           echo "=========================================================="
-          echo "  Staging Satellite entitlement for the build"
+          echo "  Building Sealed Base (podman auto-injects host subscription)"
           echo "=========================================================="
-          mkdir -p tier1-sealed-base/certs
-
-          # Discover the current entitlement cert/key on the runner (serial changes on
-          # every re-registration, so we find it rather than hardcode it).
-          CERT=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*.pem" ! -name "*-key.pem" | head -n1)
-          KEY=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*-key.pem" | head -n1)
-          if [ -z "$CERT" ] || [ -z "$KEY" ]; then
-            echo "::error::No entitlement certs in /etc/pki/entitlement/ on the runner."
-            echo "Register it:  sudo subscription-manager register --org \"Default_Organization\" --activationkey \"<AK>\" --force"
-            exit 1
-          fi
-          echo "Found entitlement certificate: $CERT"
-
-          # Copy to STABLE names (what satellite.repo + the Containerfile secret mounts expect),
-          # and hand ownership to the runner user so rootless podman can read them for --secret.
-          sudo cp "$CERT" tier1-sealed-base/certs/entitlement.pem
-          sudo cp "$KEY"  tier1-sealed-base/certs/entitlement-key.pem
-          sudo chown "$(id -u):$(id -g)" tier1-sealed-base/certs/entitlement.pem tier1-sealed-base/certs/entitlement-key.pem
-          sudo chmod 600 tier1-sealed-base/certs/entitlement*.pem
-
-          echo "=========================================================="
-          echo "  Building Sealed Base Container Image"
-          echo "=========================================================="
+          # No cert staging / --secret / satellite.repo: the runner is entitled to
+          # RHEL 10 content and podman auto-mounts its entitlement + redhat.repo into
+          # the build, so dnf uses the standard RHEL 10 repos directly.
           podman build \
             --network=host \
             --no-cache \
-            --secret id=entitlement-cert,src=tier1-sealed-base/certs/entitlement.pem \
-            --secret id=entitlement-key,src=tier1-sealed-base/certs/entitlement-key.pem \
+            --pull=always \
             --label "org.opencontainers.image.revision=${{ github.sha }}" \
             -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
             -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
             -t "${{ env.TIER1_IMAGE }}:latest" \
-            -f tier1-sealed-base/Containerfile.sealed-base .
-
-          # Remove staged certs from the workspace immediately after the build
-          rm -rf tier1-sealed-base/certs
+            -f tier1-sealed-base/Containerfile.sealed-base-new .
 
       - name: Trivy Vulnerability & Compliance Scan
         run: |
