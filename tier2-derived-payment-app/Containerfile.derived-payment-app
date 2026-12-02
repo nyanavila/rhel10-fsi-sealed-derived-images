@@ -9,7 +9,10 @@ RUN echo 'package main; import ("fmt"; "net/http"); func main() { http.HandleFun
 RUN go build -o payment-gateway main.go
 
 # Stage 2: Final Bootable Operating System (Inherits from Sealed Base in Satellite)
-FROM satellite.bank.internal/fsi_bank-rhel10_bootc-sealed-rhel10-base:1.0
+# BASE_IMAGE is supplied by the pipeline (--build-arg BASE_IMAGE=<Tier1 image>:<tag>).
+# The default points at the real Satellite sealed base so a bare `podman build` also works.
+ARG BASE_IMAGE=ip-10-0-1-135.us-east-2.compute.internal/default_organization/fsi-sealed-derived-image/sealed_rhel10_base:1.0
+FROM ${BASE_IMAGE}
 
 # 1. Copy compiled application binary into production /usr/libexec
 COPY --from=builder /opt/app-root/src/payment-gateway /usr/libexec/payment-gateway
