@@ -151,11 +151,12 @@ jobs:
           DIGEST=$(cat /tmp/tier1.digest)
           echo "DIGEST=${DIGEST}" >> $GITHUB_ENV
           echo "Successfully pushed: ${{ env.TIER1_IMAGE }}@${DIGEST}"
+          
       - name: Sign Image Digest with Cosign (Optional / Conditional) 
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' 
         env: 
           COSIGN_PRIVATE_KEY: ${{ secrets.SECOPS_COSIGN_PRIVATE_KEY }} 
-          COSIGN\_PASSWORD: ${{ secrets.SECOPS_COSIGN_PASSWORD }} 
+          COSIGN_PASSWORD: ${{ secrets.SECOPS_COSIGN_PASSWORD }} 
         run: | 
           if [ -z "${COSIGN_PRIVATE_KEY}" ]; then 
             echo "--> SECOPS_COSIGN_PRIVATE_KEY secret is not set. Skipping Cosign signing step for this test run." 
