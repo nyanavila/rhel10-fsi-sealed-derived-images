@@ -34,7 +34,7 @@ permissions:
 jobs:
   build-scan-push-derived-app:
     name: Consume Satellite Base & Build Derived Workload
-    runs-on: [self-hosted, rhel9]
+    runs-on: [self-hosted]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
