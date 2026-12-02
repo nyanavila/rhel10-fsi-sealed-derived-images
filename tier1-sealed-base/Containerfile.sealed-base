@@ -5,8 +5,8 @@ COPY tier1-sealed-base/satellite.repo /etc/yum.repos.d/satellite.repo
 COPY tier1-sealed-base/kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
 
 # 2. Copy entitlement certificates into place for DNF
-COPY tier1-sealed-base/certs/entitlement.pem /etc/pki/entitlement/entitlement.pem
-COPY tier1-sealed-base/certs/entitlement-key.pem /etc/pki/entitlement/entitlement-key.pem
+COPY tier1-sealed-base/certs/entitlement.pem /etc/pki/entitlement/2405261025522474849.pem
+COPY tier1-sealed-base/certs/entitlement-key.pem /etc/pki/entitlement/2405261025522474849-key.pem
 
 # 3. Install packages and remove the repo + certs in the same layer
 RUN dnf install -y \
