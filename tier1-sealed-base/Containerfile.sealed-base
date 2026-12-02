@@ -1,36 +1,38 @@
-# ==============================================================================
-# TIER 1: SEALED BASE OPERATING SYSTEM (SecOps Owned)
-# Base: Official RHEL 10 Bootable Container
-# ==============================================================================
-FROM registry.redhat.io/rhel10/rhel-bootc:latest
+- name: Stage Entitlement Certificates & Build Sealed Base
+     run: |
+       echo "=========================================================="
+       echo "  Staging Satellite Entitlements into Build Context"
+       echo "=========================================================="
+       mkdir -p tier1-sealed-base/certs
 
-# 1. Enforce FIPS 140-3 bootloader configuration
-COPY tier1-sealed-base/kargs/01-fips.toml /usr/lib/bootc/kargs.d/01-fips.toml
+       # Find the numeric certificate and key on the runner host
+       CERT=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*.pem" ! -name "*-key.pem" | head -n1)
+       KEY=$(sudo find /etc/pki/entitlement/ -maxdepth 1 -name "*-key.pem" | head -n1)
 
-# 2. Install enterprise baseline packages and OpenSCAP scanner
-RUN dnf install -y \
-    crypto-policies-scripts \
-    openscap-utils \
-    scap-security-guide \
-    firewalld \
-    rsyslog \
-    audit && \
-    dnf clean all
+       if [ -z "$CERT" ] || [ -z "$KEY" ]; then
+         echo "::error::Could not find entitlement certificates in /etc/pki/entitlement/ on runner!"
+         exit 1
+       fi
 
-# 3. Apply System-Wide FIPS Cryptographic Policy
-RUN update-crypto-policies --no-reload --set FIPS
+       echo "Found Certificate: $CERT"
+       echo "Found Private Key: $KEY"
 
-# 4. Execute Build-Time OpenSCAP Remediation for PCI-DSS Compliance
-RUN oscap-im --profile xccdf_org.ssgproject.content_profile_pci-dss \
-    /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
+       # Copy and set readable permissions for the build context
+       sudo cp "$CERT" tier1-sealed-base/certs/entitlement.pem
+       sudo cp "$KEY" tier1-sealed-base/certs/entitlement-key.pem
+       sudo chmod 644 tier1-sealed-base/certs/entitlement*.pem
 
-# 5. Lock root password account & restrict direct console logins
-RUN passwd -l root
+       echo "=========================================================="
+       echo "  Building Sealed Base Container Image"
+       echo "=========================================================="
+       podman build \
+         --network=host \
+         --no-cache \
+         --label "org.opencontainers.image.revision=${{ github.sha }}" \
+         -t "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
+         -t "${{ env.TIER1_IMAGE }}:${{ github.sha }}" \
+         -t "${{ env.TIER1_IMAGE }}:latest" \
+         -f tier1-sealed-base/Containerfile.sealed-base .
 
-# 6. Enable standard security and logging services
-RUN systemctl enable firewalld auditd rsyslog sshd
-
-# Metadata labeling for supply-chain provenance
-LABEL org.fsi.image.type="sealed-base" \
-      org.fsi.compliance="PCI-DSS-4.0-FIPS" \
-      org.fsi.maintainer="secops-platform@bank.internal"
+       # Clean up certificates from runner workspace immediately after build
+       rm -rf tier1-sealed-base/certs
