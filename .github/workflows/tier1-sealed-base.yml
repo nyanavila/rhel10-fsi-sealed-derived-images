@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - 'tier1-sealed-base/**'
+     # - 'tier1-sealed-base/**'
       - '.github/workflows/tier1-sealed-base.yml'
   pull_request:
     branches:
@@ -16,7 +16,8 @@ on:
 
 env:
   REGISTRY: "ip-10-0-1-135.us-east-2.compute.internal"
-  TIER1_IMAGE: "ip-10-0-1-135.us-east-2.compute.internal/fsi_bank-fsi_sealed_derived_image-sealed_rhel10_base"
+  TIER1_IMAGE: "ip-10-0-1-135.us-east-2.compute.internal/default_organization/fsi-sealed-derived-image/sealed_rhel10_base"
+  #TIER1_IMAGE: "ip-10-0-1-135.us-east-2.compute.internal/fsi_bank-fsi_sealed_derived_image-sealed_rhel10_base"
   TIER1_VERSION: "1.0"
 
 permissions:
