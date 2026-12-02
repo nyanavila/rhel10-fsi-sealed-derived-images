@@ -25,6 +25,11 @@ RUN update-crypto-policies --no-reload --set FIPS
 RUN oscap-im --profile xccdf_org.ssgproject.content_profile_pci-dss \
       /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
 
+# SCAP remediation can generate host private keys (e.g. postfix TLS). A SHARED base
+# image must never ship a private key - strip anything remediation created so every
+# deployed host doesn't inherit the same key. (Generate per-host at first boot instead.)
+RUN rm -f /etc/pki/tls/private/postfix.key /etc/pki/tls/certs/postfix.pem 2>/dev/null || true
+
 # Lock root, enable services
 RUN passwd -l root
 RUN systemctl enable firewalld auditd rsyslog sshd
