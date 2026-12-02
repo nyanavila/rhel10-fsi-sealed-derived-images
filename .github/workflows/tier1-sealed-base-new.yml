@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 env:
-  REGISTRY: "https://3.146.99.143/"
+  REGISTRY: "3.146.99.143"
   # Satellite naming pattern: {REGISTRY}/{ORG_LABEL}-{PRODUCT_LABEL}-{REPO_NAME}
   TIER1_IMAGE: "sat-fsi-test/fsi_bank-fsi_sealed_derived_image-sealed_rhel10_base"
   TIER1_VERSION: "1.0"
