@@ -1,4 +1,4 @@
-name: "[Tier 2 - AppDev] New-1 Build, Scan & Push Derived Payment Node"
+name: "[Tier 2 - AppDev] New - 2 Build, Scan & Push Derived Payment Node"
 
 on:
   push:
@@ -34,7 +34,7 @@ permissions:
 jobs:
   build-scan-push-derived-app:
     name: Consume Satellite Base & Build Derived Workload
-    runs-on: [self-hosted]
+    runs-on: [self-hosted, rhel9]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -123,10 +123,14 @@ jobs:
           podman push --tls-verify=false --digestfile /tmp/tier2.digest "${{ env.TIER2_IMAGE }}:${{ env.TIER2_VERSION }}"
           podman push --tls-verify=false "${{ env.TIER2_IMAGE }}:${{ github.sha }}"
           DIGEST=$(cat /tmp/tier2.digest)
+          # Demo: signing is best-effort. The image is already pushed above; a cosign
+          # failure (e.g. Satellite registry not storing signatures) only warns.
           if [ -n "${COSIGN_PRIVATE_KEY:-}" ]; then
-            cosign sign --yes --key env://COSIGN_PRIVATE_KEY --allow-insecure-registry \
-              "${{ env.TIER2_IMAGE }}@${DIGEST}"
-            echo "Published & signed derived workload: ${{ env.TIER2_IMAGE }}@${DIGEST}"
+            if cosign sign --yes --key env://COSIGN_PRIVATE_KEY --allow-insecure-registry "${{ env.TIER2_IMAGE }}@${DIGEST}"; then
+              echo "Published & signed derived workload: ${{ env.TIER2_IMAGE }}@${DIGEST}"
+            else
+              echo "::warning::cosign sign failed - image pushed UNSIGNED: ${{ env.TIER2_IMAGE }}@${DIGEST} (Satellite registry may not store cosign signatures)."
+            fi
           else
             echo "::warning::APPDEV_COSIGN_PRIVATE_KEY not set - pushed UNSIGNED: ${{ env.TIER2_IMAGE }}@${DIGEST}"
           fi
