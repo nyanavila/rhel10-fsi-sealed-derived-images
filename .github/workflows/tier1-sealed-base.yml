@@ -1,11 +1,11 @@
-name: "[Tier 1 - SecOps] New-2 Build, Scan & Push Sealed Base to Satellite"
+name: "[Tier 1 - SecOps] New-3 Build, Scan & Push Sealed Base to Satellite"
 
 on:
   push:
     branches:
       - main
     paths:
-     # - 'tier1-sealed-base/**'
+      - 'tier1-sealed-base/**'
       - '.github/workflows/tier1-sealed-base.yml'
   pull_request:
     branches:
@@ -16,8 +16,8 @@ on:
 
 env:
   REGISTRY: "ip-10-0-1-135.us-east-2.compute.internal"
+  # Satellite registry namespacing: <registry>/<org_label>/<product_label>/<name>, all lowercase.
   TIER1_IMAGE: "ip-10-0-1-135.us-east-2.compute.internal/default_organization/fsi-sealed-derived-image/sealed_rhel10_base"
-  #TIER1_IMAGE: "ip-10-0-1-135.us-east-2.compute.internal/fsi_bank-fsi_sealed_derived_image-sealed_rhel10_base"
   TIER1_VERSION: "1.0"
 
 permissions:
@@ -125,16 +125,58 @@ jobs:
             --ignore-unfixed
           rm -f /tmp/tier1-sealed-base.tar
 
+      - name: OpenSCAP PCI-DSS Compliance Report
+        run: |
+          set -euo pipefail
+          echo "=========================================================="
+          echo "  Generating OpenSCAP PCI-DSS report..."
+          echo "=========================================================="
+          mkdir -p reports
+          # The built image already contains openscap-utils + scap-security-guide,
+          # so run oscap INSIDE it and write the report to the mounted workspace dir.
+          # '|| true' because oscap returns non-zero when any rule fails (expected).
+          podman run --rm \
+            -v "$PWD/reports:/reports:Z" \
+            "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}" \
+            oscap xccdf eval \
+              --profile xccdf_org.ssgproject.content_profile_pci-dss \
+              --results-arf /reports/pci-arf.xml \
+              --report /reports/pci-report.html \
+              /usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml || true
+          ls -l reports/ || echo "::warning::no OpenSCAP report produced"
+
+      - name: Upload OpenSCAP report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openscap-pci-report
+          path: reports/
+          if-no-files-found: warn
+
       - name: Push Sealed Base to Red Hat Satellite
+        id: push
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           echo "=========================================================="
           echo "  Pushing Sealed Base to Satellite registry..."
           echo "=========================================================="
+          # One image, three handles: version (promote), git-sha (trace), latest (convenience).
           podman push --tls-verify=false --digestfile /tmp/tier1.digest "${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}"
-          podman push --tls-verify=false "${{ env.TIER1_IMAGE }}:latest"
           podman push --tls-verify=false "${{ env.TIER1_IMAGE }}:${{ github.sha }}"
-          DIGEST=$(cat /tmp/tier1.digest)
-          echo "DIGEST=${DIGEST}" >> "$GITHUB_ENV"
-          echo "Successfully pushed: ${{ env.TIER1_IMAGE }}@${DIGEST}"
+          podman push --tls-verify=false "${{ env.TIER1_IMAGE }}:latest"
+          DIGEST="$(cat /tmp/tier1.digest)"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          # Surface the IMMUTABLE reference so AppDev (Tier 2) can pin to it.
+          {
+            echo "### Tier 1 Sealed Base published"
+            echo ""
+            echo "| handle | reference | use |"
+            echo "| --- | --- | --- |"
+            echo "| version | \`${{ env.TIER1_IMAGE }}:${{ env.TIER1_VERSION }}\` | promote through environments |"
+            echo "| git-sha | \`${{ env.TIER1_IMAGE }}:${{ github.sha }}\` | trace to source commit |"
+            echo "| **digest** | \`${{ env.TIER1_IMAGE }}@${DIGEST}\` | **pin & sign this** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Pin downstream consumers to: ${{ env.TIER1_IMAGE }}@${DIGEST}"
+          # Production: sign the DIGEST (not a mutable tag):
+          #   cosign sign --yes --key env://SECOPS_COSIGN_PRIVATE_KEY --allow-insecure-registry "${{ env.TIER1_IMAGE }}@${DIGEST}"
